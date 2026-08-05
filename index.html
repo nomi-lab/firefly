@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0d1c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Firefly Catch</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: radial-gradient(ellipse at 50% 20%, #2a2f5c 0%, #14172e 55%, #0b0d1c 100%);
+    overflow: hidden;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    height: 100vh;
+    width: 100vw;
+    position: relative;
+  }
+  #title {
+    position: absolute;
+    top: 16px;
+    left: 0; right: 0;
+    text-align: center;
+    color: #f0ede5;
+    font-size: 24px;
+    letter-spacing: 3px;
+    font-weight: 400;
+    opacity: 0.9;
+    text-shadow: 0 0 12px rgba(244,201,93,0.4);
+    z-index: 10;
+    pointer-events: none;
+  }
+  #hud {
+    position: absolute;
+    top: 18px;
+    left: 24px;
+    right: 24px;
+    display: flex;
+    justify-content: space-between;
+    z-index: 10;
+    font-family: 'Courier New', monospace;
+    font-size: 17px;
+    pointer-events: none;
+  }
+  #score { color: #f4c95d; text-shadow: 0 0 8px rgba(244,201,93,0.5); }
+  #misses { color: #d9788f; text-shadow: 0 0 8px rgba(217,120,143,0.5); }
+  #hint {
+    position: absolute;
+    bottom: 18px;
+    left: 0; right: 0;
+    text-align: center;
+    color: #8fd9c4;
+    font-size: 13px;
+    letter-spacing: 1px;
+    opacity: 0.65;
+    z-index: 10;
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+  }
+  #flash {
+    position: absolute;
+    top:0; left:0; right:0; bottom:0;
+    background: rgba(217,60,60,0);
+    pointer-events: none;
+    z-index: 5;
+    transition: background 0.1s;
+  }
+  #gameover {
+    position: absolute;
+    top:0; left:0; right:0; bottom:0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    background: rgba(11,13,28,0.85);
+    z-index: 20;
+    color: #f0ede5;
+    text-align: center;
+  }
+  #gameover h2 {
+    font-size: 32px;
+    color: #f4c95d;
+    margin-bottom: 10px;
+    text-shadow: 0 0 14px rgba(244,201,93,0.5);
+  }
+  #gameover p { font-size: 16px; color: #8fd9c4; margin-bottom: 20px; }
+  #restart {
+    background: rgba(244,201,93,0.15);
+    border: 1px solid #f4c95d;
+    color: #f4c95d;
+    padding: 10px 24px;
+    border-radius: 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  #restart:hover { background: rgba(244,201,93,0.3); }
+  #credit {
+    position: absolute;
+    bottom: 6px;
+    right: 10px;
+    color: rgba(240,237,229,0.35);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    font-family: 'Courier New', monospace;
+    z-index: 10;
+    pointer-events: none;
+  }
+  #muteBtn {
+    position: absolute;
+    top: 18px;
+    left: 24px;
+    z-index: 15;
+    background: rgba(244,201,93,0.12);
+    border: 1px solid rgba(244,201,93,0.4);
+    color: #f4c95d;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #muteBtn:hover { background: rgba(244,201,93,0.25); }
+  canvas { display: block; cursor: none; }
+</style>
+</head>
+<body>
+  <div id="title">✦ Firefly Catch ✦</div>
+  <div id="hud">
+    <div id="score">Fireflies: 0</div>
+    <div id="misses">Misses: 0 / 5</div>
+  </div>
+  <div id="hint">Catch the loving hearts (fireflies) — avoid the spooky moths</div>
+  <div id="flash"></div>
+  <div id="gameover">
+    <h2>The lantern went out</h2>
+    <p id="finalScore"></p>
+    <button id="restart">Play again</button>
+  </div>
+  <canvas id="game"></canvas>
+  <button id="muteBtn">🔊</button>
+  <div id="credit">Made by Nomi</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W, H;
+let sizeScale = 1;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  // scale objects up on small/mobile screens so they stay easy to see
+  sizeScale = Math.min(2.4, Math.max(1, 700 / W));
+}
+resize();
+window.addEventListener('resize', resize);
+
+const stars = [];
+for (let i = 0; i < 60; i++) {
+  stars.push({ x: Math.random()*W, y: Math.random()*H*0.7, r: Math.random()*1.5+0.3, tw: Math.random()*Math.PI*2 });
+}
+
+let lantern = { x: W/2, y: H - 90 };
+let targetX = lantern.x, targetY = lantern.y;
+
+canvas.addEventListener('mousemove', (e) => { targetX = e.clientX; targetY = e.clientY; });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  targetX = t.clientX; targetY = t.clientY;
+}, { passive: false });
+
+let score = 0;
+let misses = 0;
+let gameOver = false;
+let difficultyTimer = 0;
+let spawnLevel = 1;
+const scoreEl = document.getElementById('score');
+const missesEl = document.getElementById('misses');
+const flashEl = document.getElementById('flash');
+const gameoverEl = document.getElementById('gameover');
+
+function flashRed() {
+  flashEl.style.background = 'rgba(217,60,60,0.35)';
+  setTimeout(() => flashEl.style.background = 'rgba(217,60,60,0)', 150);
+}
+
+class Insect {
+  constructor(isMoth) {
+    this.isMoth = isMoth;
+    this.reset();
+    this.y = Math.random() * H * 0.7;
+  }
+  reset() {
+    this.x = Math.random() * W;
+    this.y = -20;
+    const speedBoost = 1 + spawnLevel * 0.08;
+    this.baseSpeed = (this.isMoth ? (0.7 + Math.random()*0.9) : (0.4 + Math.random()*0.6)) * speedBoost;
+    this.driftPhase = Math.random() * Math.PI * 2;
+    this.driftAmp = this.isMoth ? (40 + Math.random()*50) : (20 + Math.random()*40);
+    this.erratic = this.isMoth ? (1.2 + Math.random()*0.8) : 0.6;
+    this.size = (this.isMoth ? (2.5 + Math.random()*2) : (2 + Math.random()*2)) * sizeScale;
+    this.caught = false;
+    this.dead = false;
+    this.trail = [];
+    this.wingPhase = Math.random()*Math.PI*2;
+  }
+  update(t) {
+    if (this.caught || this.dead) return;
+    this.y += this.baseSpeed;
+    this.x += Math.sin(t * 0.001 * this.erratic + this.driftPhase) * (this.isMoth ? 1.4 : 0.6);
+    this.trail.push({x:this.x, y:this.y});
+    if (this.trail.length > (this.isMoth?5:8)) this.trail.shift();
+    if (this.y > H + 30) { this.reset(); return; }
+
+    const dx = this.x - lantern.x;
+    const dy = this.y - (lantern.y - 10*sizeScale);
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < 26*sizeScale) {
+      if (this.isMoth) {
+        this.dead = true;
+        misses++;
+        missesEl.textContent = 'Misses: ' + misses + ' / 5';
+        flashRed();
+        playMissThud();
+        if (misses >= 5) triggerGameOver();
+        setTimeout(() => { if(!gameOver) this.reset(); }, 400);
+      } else {
+        this.caught = true;
+        score++;
+        scoreEl.textContent = 'Fireflies: ' + score;
+        playCatchChime();
+        if (score % 8 === 0) spawnLevel++;
+        setTimeout(() => { if(!gameOver) this.reset(); }, 300 + Math.random()*400);
+      }
+    }
+  }
+  draw(t) {
+    if (this.caught || this.dead) return;
+    if (this.isMoth) {
+      // spooky bat-like moth: jagged wings, dark body, glowing red eyes
+      const flap = Math.sin(t*0.02 + this.wingPhase);
+      const wingSpan = this.size * 2.2;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(flap * 0.15);
+
+      // faint eerie glow
+      const eerieGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, 16*sizeScale);
+      eerieGrad.addColorStop(0, 'rgba(120,20,30,0.25)');
+      eerieGrad.addColorStop(1, 'rgba(120,20,30,0)');
+      ctx.beginPath();
+      ctx.arc(0, 0, 16*sizeScale, 0, Math.PI*2);
+      ctx.fillStyle = eerieGrad;
+      ctx.fill();
+
+      // left jagged wing
+      ctx.save();
+      ctx.rotate(flap * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-wingSpan*0.5, -wingSpan*0.5);
+      ctx.lineTo(-wingSpan*0.9, -wingSpan*0.15);
+      ctx.lineTo(-wingSpan*0.7, wingSpan*0.05);
+      ctx.lineTo(-wingSpan*1.0, wingSpan*0.35);
+      ctx.lineTo(-wingSpan*0.5, wingSpan*0.25);
+      ctx.lineTo(-wingSpan*0.3, wingSpan*0.5);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(140,90,160,0.9)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220,180,230,0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // right jagged wing (mirrored)
+      ctx.save();
+      ctx.rotate(-flap * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(wingSpan*0.5, -wingSpan*0.5);
+      ctx.lineTo(wingSpan*0.9, -wingSpan*0.15);
+      ctx.lineTo(wingSpan*0.7, wingSpan*0.05);
+      ctx.lineTo(wingSpan*1.0, wingSpan*0.35);
+      ctx.lineTo(wingSpan*0.5, wingSpan*0.25);
+      ctx.lineTo(wingSpan*0.3, wingSpan*0.5);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(140,90,160,0.9)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220,180,230,0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // spiky little body
+      ctx.beginPath();
+      ctx.moveTo(0, -this.size*0.9);
+      ctx.lineTo(this.size*0.4, 0);
+      ctx.lineTo(0, this.size*1.1);
+      ctx.lineTo(-this.size*0.4, 0);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(90,50,110,1)';
+      ctx.fill();
+
+      // glowing red eyes
+      const eyePulse = 0.6 + 0.4*Math.sin(t*0.01 + this.wingPhase);
+      ctx.beginPath();
+      ctx.arc(-this.size*0.18, -this.size*0.1, this.size*0.16, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(210,30,30,${eyePulse})`;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(this.size*0.18, -this.size*0.1, this.size*0.16, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(210,30,30,${eyePulse})`;
+      ctx.fill();
+
+      ctx.restore();
+    } else {
+      // loving heart-shaped firefly with warm golden-pink glow
+      const flicker = 0.6 + 0.4 * Math.sin(t * 0.006 + this.driftPhase * 3);
+      const pulse = 1 + 0.15 * Math.sin(t * 0.008 + this.driftPhase);
+
+      // trail of tiny hearts
+      for (let i = 0; i < this.trail.length; i++) {
+        const p = this.trail[i];
+        const alpha = (i / this.trail.length) * 0.18;
+        drawHeart(p.x, p.y, this.size * 0.7, `rgba(244,150,170,${alpha})`);
+      }
+
+      // outer warm glow
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 16*sizeScale);
+      grad.addColorStop(0, `rgba(244,201,93,${0.75*flicker})`);
+      grad.addColorStop(0.5, `rgba(244,150,170,${0.35*flicker})`);
+      grad.addColorStop(1, 'rgba(244,150,170,0)');
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 16*sizeScale, 0, Math.PI*2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // heart core
+      drawHeart(this.x, this.y, this.size * 1.3 * pulse, `rgba(255,214,170,${flicker})`, `rgba(255,120,150,${flicker})`);
+    }
+  }
+}
+
+let insects = [];
+
+// ---------- Audio: ambient pad music + soft sound effects ----------
+let audioCtx = null;
+let masterGain = null;
+let musicNodes = [];
+let muted = false;
+const muteBtn = document.getElementById('muteBtn');
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = muted ? 0 : 0.18;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 900;
+  masterGain.connect(filter);
+  filter.connect(audioCtx.destination);
+
+  // calm sustained chord (C3, E3, G3, C4) with slow drifting volume for a dreamy pad feel
+  const freqs = [130.81, 164.81, 196.00, 261.63];
+  freqs.forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.5 / freqs.length;
+
+    const lfo = audioCtx.createOscillator();
+    lfo.frequency.value = 0.04 + i * 0.015;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = 0.12 / freqs.length;
+    lfo.connect(lfoGain);
+    lfoGain.connect(gain.gain);
+
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start();
+    lfo.start();
+    musicNodes.push(osc, lfo);
+  });
+}
+
+function setMuted(val) {
+  muted = val;
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+  if (masterGain) {
+    masterGain.gain.linearRampToValueAtTime(muted ? 0 : 0.18, audioCtx.currentTime + 0.2);
+  }
+}
+
+muteBtn.addEventListener('click', () => {
+  initAudio();
+  setMuted(!muted);
+});
+
+function startAudioOnFirstGesture() {
+  initAudio();
+  window.removeEventListener('pointerdown', startAudioOnFirstGesture);
+  window.removeEventListener('touchstart', startAudioOnFirstGesture);
+}
+window.addEventListener('pointerdown', startAudioOnFirstGesture);
+window.addEventListener('touchstart', startAudioOnFirstGesture);
+
+function playCatchChime() {
+  if (!audioCtx || muted) return;
+  const t0 = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(880, t0);
+  osc.frequency.exponentialRampToValueAtTime(1320, t0 + 0.15);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.22, t0);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start(t0);
+  osc.stop(t0 + 0.4);
+}
+
+function playMissThud() {
+  if (!audioCtx || muted) return;
+  const t0 = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(180, t0);
+  osc.frequency.exponentialRampToValueAtTime(55, t0 + 0.25);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.28, t0);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start(t0);
+  osc.stop(t0 + 0.3);
+}
+
+function drawHeart(cx, cy, size, fillColor, strokeColor) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(size / 10, size / 10);
+  ctx.beginPath();
+  ctx.moveTo(0, 3);
+  ctx.bezierCurveTo(0, 1, -2, -3, -5, -3);
+  ctx.bezierCurveTo(-9, -3, -9, 1.5, -9, 1.5);
+  ctx.bezierCurveTo(-9, 4, -6, 7, 0, 10);
+  ctx.bezierCurveTo(6, 7, 9, 4, 9, 1.5);
+  ctx.bezierCurveTo(9, 1.5, 9, -3, 5, -3);
+  ctx.bezierCurveTo(2, -3, 0, 1, 0, 3);
+  ctx.closePath();
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  if (strokeColor) {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function seedInsects() {
+  insects = [];
+  for (let i = 0; i < 10; i++) insects.push(new Insect(false));
+  for (let i = 0; i < 5; i++) insects.push(new Insect(true));
+}
+seedInsects();
+
+function drawLantern() {
+  const x = lantern.x, y = lantern.y;
+  const s = 0.7 * sizeScale; // overall scale factor to size the lantern
+
+  // ambient glow
+  const grad = ctx.createRadialGradient(x, y - 7*s, 0, x, y - 7*s, 70*s);
+  grad.addColorStop(0, 'rgba(244,201,93,0.4)');
+  grad.addColorStop(1, 'rgba(244,201,93,0)');
+  ctx.beginPath();
+  ctx.arc(x, y - 7*s, 70*s, 0, Math.PI*2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // hanging chain
+  ctx.strokeStyle = 'rgba(200,195,180,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 58*s);
+  ctx.lineTo(x, y - 42*s);
+  ctx.stroke();
+
+  // top ring / handle
+  ctx.strokeStyle = '#d9c98a';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(x, y - 40*s, 3.5*s, 0, Math.PI*2);
+  ctx.stroke();
+
+  // handle arch
+  ctx.beginPath();
+  ctx.moveTo(x - 12*s, y - 32*s);
+  ctx.quadraticCurveTo(x, y - 46*s, x + 12*s, y - 32*s);
+  ctx.stroke();
+
+  // top brass cap
+  ctx.beginPath();
+  ctx.moveTo(x - 10*s, y - 32*s);
+  ctx.lineTo(x + 10*s, y - 32*s);
+  ctx.lineTo(x + 7*s, y - 26*s);
+  ctx.lineTo(x - 7*s, y - 26*s);
+  ctx.closePath();
+  ctx.fillStyle = '#c9a24d';
+  ctx.fill();
+
+  // lantern glass body (hexagonal-ish)
+  ctx.beginPath();
+  ctx.moveTo(x - 16*s, y - 26*s);
+  ctx.lineTo(x - 19*s, y - 4*s);
+  ctx.quadraticCurveTo(x - 19*s, y + 14*s, x, y + 16*s);
+  ctx.quadraticCurveTo(x + 19*s, y + 14*s, x + 19*s, y - 4*s);
+  ctx.lineTo(x + 16*s, y - 26*s);
+  ctx.closePath();
+  const bodyGrad = ctx.createLinearGradient(x-19*s, y-26*s, x+19*s, y+16*s);
+  bodyGrad.addColorStop(0, 'rgba(61,58,107,0.9)');
+  bodyGrad.addColorStop(1, 'rgba(40,38,80,0.9)');
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#c9a24d';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // vertical frame struts
+  ctx.strokeStyle = 'rgba(201,162,77,0.7)';
+  ctx.lineWidth = 1;
+  for (const dx of [-9, 0, 9]) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx*0.85*s, y - 25*s);
+    ctx.lineTo(x + dx*s, y + 14*s);
+    ctx.stroke();
+  }
+
+  // inner glowing light
+  const innerGrad = ctx.createRadialGradient(x, y - 4*s, 0, x, y - 4*s, 16*s);
+  innerGrad.addColorStop(0, 'rgba(255,224,150,0.95)');
+  innerGrad.addColorStop(0.6, 'rgba(244,201,93,0.5)');
+  innerGrad.addColorStop(1, 'rgba(244,201,93,0.05)');
+  ctx.beginPath();
+  ctx.ellipse(x, y - 2*s, 13*s, 17*s, 0, 0, Math.PI*2);
+  ctx.fillStyle = innerGrad;
+  ctx.fill();
+
+  // bottom brass base
+  ctx.beginPath();
+  ctx.ellipse(x, y + 15*s, 9*s, 4*s, 0, 0, Math.PI*2);
+  ctx.fillStyle = '#c9a24d';
+  ctx.fill();
+}
+
+function triggerGameOver() {
+  gameOver = true;
+  document.getElementById('finalScore').textContent = 'You caught ' + score + ' fireflies.';
+  gameoverEl.style.display = 'flex';
+}
+
+document.getElementById('restart').addEventListener('click', () => {
+  score = 0; misses = 0; spawnLevel = 1; gameOver = false;
+  scoreEl.textContent = 'Fireflies: 0';
+  missesEl.textContent = 'Misses: 0 / 5';
+  gameoverEl.style.display = 'none';
+  seedInsects();
+});
+
+function loop(t) {
+  ctx.clearRect(0, 0, W, H);
+  for (const s of stars) {
+    const alpha = 0.3 + 0.3 * Math.sin(t * 0.001 + s.tw);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(240,237,229,${alpha})`;
+    ctx.fill();
+  }
+
+  if (!gameOver) {
+    lantern.x += (targetX - lantern.x) * 0.12;
+    lantern.y += (targetY - lantern.y) * 0.12;
+
+    // gradually add more moths as difficulty rises
+    difficultyTimer++;
+    if (difficultyTimer % 480 === 0 && insects.filter(i=>i.isMoth).length < 12) {
+      insects.push(new Insect(true));
+    }
+
+    for (const ins of insects) ins.update(t);
+  }
+  for (const ins of insects) ins.draw(t);
+
+  drawLantern();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
