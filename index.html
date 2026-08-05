@@ -109,24 +109,6 @@
     z-index: 10;
     pointer-events: none;
   }
-  #muteBtn {
-    position: absolute;
-    top: 18px;
-    left: 24px;
-    z-index: 15;
-    background: rgba(244,201,93,0.12);
-    border: 1px solid rgba(244,201,93,0.4);
-    color: #f4c95d;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    font-size: 16px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  #muteBtn:hover { background: rgba(244,201,93,0.25); }
   canvas { display: block; cursor: none; }
 </style>
 </head>
@@ -144,7 +126,6 @@
     <button id="restart">Play again</button>
   </div>
   <canvas id="game"></canvas>
-  <button id="muteBtn">🔊</button>
   <div id="credit">Made by Nomi</div>
 
 <script>
@@ -228,14 +209,12 @@ class Insect {
         misses++;
         missesEl.textContent = 'Misses: ' + misses + ' / 5';
         flashRed();
-        playMissThud();
         if (misses >= 5) triggerGameOver();
         setTimeout(() => { if(!gameOver) this.reset(); }, 400);
       } else {
         this.caught = true;
         score++;
         scoreEl.textContent = 'Fireflies: ' + score;
-        playCatchChime();
         if (score % 8 === 0) spawnLevel++;
         setTimeout(() => { if(!gameOver) this.reset(); }, 300 + Math.random()*400);
       }
@@ -349,102 +328,6 @@ class Insect {
 }
 
 let insects = [];
-
-// ---------- Audio: ambient pad music + soft sound effects ----------
-let audioCtx = null;
-let masterGain = null;
-let musicNodes = [];
-let muted = false;
-const muteBtn = document.getElementById('muteBtn');
-
-function initAudio() {
-  if (audioCtx) return;
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  masterGain = audioCtx.createGain();
-  masterGain.gain.value = muted ? 0 : 0.18;
-  const filter = audioCtx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = 900;
-  masterGain.connect(filter);
-  filter.connect(audioCtx.destination);
-
-  // calm sustained chord (C3, E3, G3, C4) with slow drifting volume for a dreamy pad feel
-  const freqs = [130.81, 164.81, 196.00, 261.63];
-  freqs.forEach((f, i) => {
-    const osc = audioCtx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = f;
-
-    const gain = audioCtx.createGain();
-    gain.gain.value = 0.5 / freqs.length;
-
-    const lfo = audioCtx.createOscillator();
-    lfo.frequency.value = 0.04 + i * 0.015;
-    const lfoGain = audioCtx.createGain();
-    lfoGain.gain.value = 0.12 / freqs.length;
-    lfo.connect(lfoGain);
-    lfoGain.connect(gain.gain);
-
-    osc.connect(gain);
-    gain.connect(masterGain);
-    osc.start();
-    lfo.start();
-    musicNodes.push(osc, lfo);
-  });
-}
-
-function setMuted(val) {
-  muted = val;
-  muteBtn.textContent = muted ? '🔇' : '🔊';
-  if (masterGain) {
-    masterGain.gain.linearRampToValueAtTime(muted ? 0 : 0.18, audioCtx.currentTime + 0.2);
-  }
-}
-
-muteBtn.addEventListener('click', () => {
-  initAudio();
-  setMuted(!muted);
-});
-
-function startAudioOnFirstGesture() {
-  initAudio();
-  window.removeEventListener('pointerdown', startAudioOnFirstGesture);
-  window.removeEventListener('touchstart', startAudioOnFirstGesture);
-}
-window.addEventListener('pointerdown', startAudioOnFirstGesture);
-window.addEventListener('touchstart', startAudioOnFirstGesture);
-
-function playCatchChime() {
-  if (!audioCtx || muted) return;
-  const t0 = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(880, t0);
-  osc.frequency.exponentialRampToValueAtTime(1320, t0 + 0.15);
-  const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(0.22, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4);
-  osc.connect(gain);
-  gain.connect(masterGain);
-  osc.start(t0);
-  osc.stop(t0 + 0.4);
-}
-
-function playMissThud() {
-  if (!audioCtx || muted) return;
-  const t0 = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(180, t0);
-  osc.frequency.exponentialRampToValueAtTime(55, t0 + 0.25);
-  const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(0.28, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
-  osc.connect(gain);
-  gain.connect(masterGain);
-  osc.start(t0);
-  osc.stop(t0 + 0.3);
-}
 
 function drawHeart(cx, cy, size, fillColor, strokeColor) {
   ctx.save();
